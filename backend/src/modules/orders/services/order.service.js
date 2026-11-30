@@ -116,6 +116,7 @@ const orderService = {
       address: payload.address,
       deliveryType: payload.deliveryType || 'home',
       schoolIdForPickup: payload.schoolIdForPickup,
+      userId,
     });
     checkoutService.validateShipping({
       address: shippingAddress,
@@ -318,6 +319,12 @@ const orderService = {
 
     const address = order.address || {};
     try {
+      // Never book a courier with a made-up number: without a real drop phone the
+      // shipment is skipped and flagged in the logs for admin follow-up.
+      if (!String(address.phone || '').trim()) {
+        logger.warn(`Order ${order.orderNumber}: no customer phone, courier shipment skipped`);
+        throw new Error('NO_DROP_PHONE');
+      }
       await deliveryShipmentQueue.add({
         orderId: String(order.orderNumber),
         orderMongoId: order._id,
@@ -329,7 +336,7 @@ const orderService = {
         },
         drop: {
           name: address.name || 'Customer',
-          phone: address.phone || '9999999999',
+          phone: address.phone,
           address: address.line1 || '',
           pincode: address.pinCode || address.pincode || '',
         },

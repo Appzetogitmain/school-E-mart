@@ -2,6 +2,10 @@ const User = require('../../../database/models/User');
 const School = require('../../../database/models/School');
 const VendorProfile = require('../../../database/models/VendorProfile');
 const Order = require('../../../database/models/Order');
+const VendorLedger = require('../../../database/models/VendorLedger');
+const PlatformLedger = require('../../../database/models/PlatformLedger');
+// Same rule as ledger.repository computeBalance: rows that do not move the balance.
+const NON_BALANCE_FILTER = { $nor: [{ affectsBalance: false }, { transactionType: 'commission_deduction' }] };
 const Product = require('../../../database/models/Product');
 const ReturnRequest = require('../../../database/models/ReturnRequest');
 const { executePaginatedQuery } = require('../../../repositories/query');
@@ -219,7 +223,6 @@ const reportsService = {
     const orderNumbersSet = new Set();
 
     const schoolStatsMap = new Map();
-    const vendorStatsMap = new Map();
 
     const channelStats = {
       kits: { salesPaise: 0, adminPaise: 0, schoolPaise: 0, vendorPaise: 0 },
@@ -302,19 +305,6 @@ const reportsService = {
           schoolPaise: schoolAmt,
         });
       }
-
-      // Vendor accumulator
-      if (item.vendorId) {
-        const vid = String(item.vendorId);
-        if (!vendorStatsMap.has(vid)) {
-          vendorStatsMap.set(vid, { orderNumbers: new Set(), salesPaise: 0, adminPaise: 0, vendorPaise: 0 });
-        }
-        const vStat = vendorStatsMap.get(vid);
-        if (item.orderNumber) vStat.orderNumbers.add(item.orderNumber);
-        vStat.salesPaise += subtotal;
-        vStat.adminPaise += adminAmt;
-        vStat.vendorPaise += vendorAmt;
-      }
     }
 
     // Process Schools List
@@ -361,10 +351,72 @@ const reportsService = {
       );
     }
 
+    // Vendor figures come from the same ledger the vendor panel reads, so both
+    // panels agree: only delivered + paid orders, net of commission, minus payouts.
+    // The date range limits earned / paid-out; the available balance is always all-time.
+    const vendorObjectIds = vendors.map((v) => v._id);
+    const ledgerDateMatch = {};
+    if (Object.keys(createdAtRange).length) ledgerDateMatch['audit.createdAt'] = createdAtRange;
+
+    const [periodRows, balanceRows, platformRows] = await Promise.all([
+      VendorLedger.aggregate([
+        {
+          $match: {
+            vendorId: { $in: vendorObjectIds },
+            transactionType: { $in: ['order_credit', 'commission_deduction', 'payout_debit'] },
+            ...ledgerDateMatch,
+          },
+        },
+        {
+          $group: {
+            _id: { vendorId: '$vendorId', type: '$transactionType' },
+            total: { $sum: '$amountPaise' },
+            count: { $sum: 1 },
+          },
+        },
+      ]),
+      VendorLedger.aggregate([
+        { $match: { vendorId: { $in: vendorObjectIds }, ...NON_BALANCE_FILTER } },
+        { $group: { _id: '$vendorId', total: { $sum: '$amountPaise' } } },
+      ]),
+      PlatformLedger.aggregate([
+        {
+          $match: {
+            transactionType: 'commission_credit',
+            'source.vendorId': { $in: vendorObjectIds },
+            ...ledgerDateMatch,
+          },
+        },
+        { $group: { _id: '$source.vendorId', total: { $sum: '$amountPaise' } } },
+      ]),
+    ]);
+
+    const vendorLedgerMap = new Map();
+    const vendorSlot = (id) => {
+      const key = String(id);
+      if (!vendorLedgerMap.has(key)) {
+        vendorLedgerMap.set(key, { earned: 0, commission: 0, paidOut: 0, orders: 0, balance: 0, admin: 0 });
+      }
+      return vendorLedgerMap.get(key);
+    };
+    for (const r of periodRows) {
+      const slot = vendorSlot(r._id.vendorId);
+      if (r._id.type === 'order_credit') { slot.earned = r.total; slot.orders = r.count; }
+      if (r._id.type === 'commission_deduction') slot.commission = Math.abs(r.total);
+      if (r._id.type === 'payout_debit') slot.paidOut = Math.abs(r.total);
+    }
+    for (const r of balanceRows) vendorSlot(r._id).balance = r.total;
+    for (const r of platformRows) vendorSlot(r._id).admin = r.total;
+
     // Process Vendors List
     let enrichedVendors = vendors.map((v) => {
-      const vid = String(v._id);
-      const vt = vendorStatsMap.get(vid) || { orderNumbers: new Set(), salesPaise: 0, adminPaise: 0, vendorPaise: 0 };
+      const vl = vendorLedgerMap.get(String(v._id)) || { earned: 0, commission: 0, paidOut: 0, orders: 0, balance: 0, admin: 0 };
+      const vt = {
+        orderCount: vl.orders,
+        salesPaise: vl.earned + vl.commission,
+        adminPaise: vl.admin,
+        vendorPaise: vl.earned,
+      };
       return {
         _id: v._id,
         id: v._id,
@@ -376,10 +428,13 @@ const reportsService = {
           commissionPercent: parseNum(v.commissionPercent, 10),
         },
         metrics: {
-          ordersCount: vt.orderNumbers.size,
+          ordersCount: vt.orderCount,
           salesRupees: (vt.salesPaise / 100).toFixed(2),
           adminCommissionRupees: (vt.adminPaise / 100).toFixed(2),
           vendorNetPayoutRupees: (vt.vendorPaise / 100).toFixed(2),
+          totalEarnedRupees: (vl.earned / 100).toFixed(2),
+          paidOutRupees: (vl.paidOut / 100).toFixed(2),
+          availableBalanceRupees: (vl.balance / 100).toFixed(2),
         },
       };
     });

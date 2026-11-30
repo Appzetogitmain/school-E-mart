@@ -35,6 +35,7 @@ const SchoolCheckoutPage = () => {
       city: parsed.city || '',
       pinCode: parsed.pinCode || '',
       adminName: parsed.name || 'Admin Office',
+      phone: parsed.phone || '',
     };
   });
 
@@ -60,8 +61,10 @@ const SchoolCheckoutPage = () => {
       address: schoolInfo.address,
       city: schoolInfo.city,
       pinCode: schoolInfo.pinCode,
+      phone: schoolInfo.phone,
+      name: schoolInfo.adminName,
     }),
-    [schoolInfo.address, schoolInfo.city, schoolInfo.pinCode]
+    [schoolInfo.address, schoolInfo.city, schoolInfo.pinCode, schoolInfo.phone, schoolInfo.adminName]
   );
 
   const { loading: summaryLoading, error: summaryError, totals, buildPayload } =

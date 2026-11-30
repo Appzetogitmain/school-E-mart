@@ -494,22 +494,24 @@ const CommissionAnalyticsManagement = () => {
                   <th className="py-3.5 px-4">Approval Status</th>
                   <th className="py-3.5 px-4 text-center">Commission Cut Rate</th>
                   <th className="py-3.5 px-4 text-center">Orders</th>
-                  <th className="py-3.5 px-4 text-right">Gross Store Sales</th>
-                  <th className="py-3.5 px-4 text-right">Vendor Net Payout</th>
+                  <th className="py-3.5 px-4 text-right">Delivered &amp; Paid Sales</th>
+                  <th className="py-3.5 px-4 text-right">Total Earned (Net)</th>
+                  <th className="py-3.5 px-4 text-right">Paid Out</th>
+                  <th className="py-3.5 px-4 text-right">Available Balance</th>
                   <th className="py-3.5 px-4 text-right">Admin Cut Taken</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100 font-bold text-gray-700">
                 {loading ? (
                   <tr>
-                    <td colSpan={7} className="py-12 text-center text-gray-400">
+                    <td colSpan={8} className="py-12 text-center text-gray-400">
                       <Loader2 size={24} className="animate-spin text-indigo-600 mx-auto mb-2" />
                       Loading vendor financials...
                     </td>
                   </tr>
                 ) : filteredVendors.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="py-12 text-center text-gray-400 font-bold">
+                    <td colSpan={8} className="py-12 text-center text-gray-400 font-bold">
                       No vendors found matching search criteria.
                     </td>
                   </tr>
@@ -541,7 +543,9 @@ const CommissionAnalyticsManagement = () => {
                         <span className="px-2.5 py-1 bg-gray-100 rounded-xl font-black text-xs">{v.metrics.ordersCount}</span>
                       </td>
                       <td className="py-3.5 px-4 text-right font-black text-gray-900">₹{v.metrics.salesRupees}</td>
-                      <td className="py-3.5 px-4 text-right font-bold text-blue-700">₹{v.metrics.vendorNetPayoutRupees}</td>
+                      <td className="py-3.5 px-4 text-right font-bold text-blue-700">₹{v.metrics.totalEarnedRupees}</td>
+                      <td className="py-3.5 px-4 text-right font-bold text-gray-600">₹{v.metrics.paidOutRupees}</td>
+                      <td className="py-3.5 px-4 text-right font-black text-blue-800">₹{v.metrics.availableBalanceRupees}</td>
                       <td className="py-3.5 px-4 text-right font-black text-emerald-700">
                         <span className="px-2.5 py-1 bg-emerald-50 text-emerald-800 border border-emerald-200/80 rounded-xl">
                           ₹{v.metrics.adminCommissionRupees}

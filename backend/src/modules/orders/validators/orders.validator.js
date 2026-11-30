@@ -26,7 +26,7 @@ const audienceQuery = Joi.object({
 
 const addressSchema = Joi.object({
   name: Joi.string().trim().optional(),
-  phone: Joi.string().trim().optional(),
+  phone: Joi.string().trim().optional().allow('', null),
   line1: Joi.string().trim().max(500).optional().allow('', null),
   line2: Joi.string().trim().max(500).optional().allow('', null),
   address: Joi.string().trim().max(500).optional().allow('', null),

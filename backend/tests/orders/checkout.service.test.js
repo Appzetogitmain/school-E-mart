@@ -36,6 +36,37 @@ describe('checkout service', () => {
     ).toThrow();
   });
 
+  describe('shipping address phone', () => {
+    test('empty phone is filled from the logged-in user', async () => {
+      const user = await createParentUser();
+      const addr = await checkoutService.resolveShippingAddress({
+        address: { ...defaultAddress, phone: '' },
+        deliveryType: 'home',
+        userId: user._id,
+      });
+      expect(addr.phone).toBe(user.phone);
+    });
+
+    test('a phone sent by the client is kept', async () => {
+      const user = await createParentUser();
+      const addr = await checkoutService.resolveShippingAddress({
+        address: { ...defaultAddress, phone: '9123456780' },
+        deliveryType: 'home',
+        userId: user._id,
+      });
+      expect(addr.phone).toBe('9123456780');
+    });
+
+    test('no phone anywhere stays empty, never a fake number', async () => {
+      const addr = await checkoutService.resolveShippingAddress({
+        address: { ...defaultAddress, phone: '' },
+        deliveryType: 'home',
+      });
+      expect(addr.phone).toBeFalsy();
+      expect(addr.phone).not.toBe('9999999999');
+    });
+  });
+
   describe('kit size/color selections', () => {
     let schoolId;
     let vendorId;

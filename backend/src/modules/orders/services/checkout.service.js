@@ -1,6 +1,7 @@
 const mongoose = require('mongoose');
 const { BadRequestError } = require('../../../common/errors');
 const School = require('../../../database/models/School');
+const User = require('../../../database/models/User');
 const cartService = require('../../marketplace/services/cart.service');
 const productRepository = require('../../marketplace/repositories/product.repository');
 const variantRepository = require('../../marketplace/repositories/variant.repository');
@@ -268,24 +269,35 @@ const checkoutService = {
    * whatever the school's real location. Recipient name and phone still come from the
    * client.
    */
-  async resolveShippingAddress({ address, deliveryType, schoolIdForPickup }) {
-    if (deliveryType !== 'school') return address;
-    if (!schoolIdForPickup || !mongoose.isValidObjectId(String(schoolIdForPickup))) return address;
+  async resolveShippingAddress({ address, deliveryType, schoolIdForPickup, userId }) {
+    // Phone: what the client sent, else the logged-in user's own phone (server is the
+    // source of truth, the client's localStorage can be empty or stale).
+    let phone = String(address?.phone || '').trim();
+    if (!phone && userId && mongoose.isValidObjectId(String(userId))) {
+      const user = await User.findById(userId).select('phone').lean();
+      phone = String(user?.phone || '').trim();
+    }
+    const withPhone = (addr) => (phone || addr?.phone ? { ...(addr || {}), phone: phone || addr.phone } : addr);
+
+    if (deliveryType !== 'school') return withPhone(address);
+    if (!schoolIdForPickup || !mongoose.isValidObjectId(String(schoolIdForPickup))) return withPhone(address);
 
     const school = await School.findOne({
       _id: schoolIdForPickup,
       'softDelete.isDeleted': { $ne: true },
     })
-      .select('name address')
+      .select('name address phone')
       .lean();
     if (!school) {
       throw new BadRequestError('The school selected for pickup was not found', null, 'SCHOOL_PICKUP_INVALID');
     }
+    if (!phone) phone = String(school.phone || '').trim();
 
     const schoolAddress = school.address || {};
     const line1 = [school.name, schoolAddress.line1].filter(Boolean).join(', ');
     return {
       ...(address || {}),
+      ...(phone ? { phone } : {}),
       line1,
       address: line1,
       line2: schoolAddress.line2 || '',
