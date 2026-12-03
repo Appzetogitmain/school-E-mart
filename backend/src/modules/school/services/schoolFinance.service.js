@@ -93,6 +93,9 @@ const enrichCommissionRows = async (schoolId, rows) => {
 };
 
 const schoolFinanceService = {
+  // Exposed so the super-admin report fills old rows exactly the way the school wallet does.
+  enrichCommissionRows,
+
   /**
    * Mirrors the vendor earnings summary: total kit commission earned, paid out,
    * the current ledger balance, and how much is still withdrawable after any

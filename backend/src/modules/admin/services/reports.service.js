@@ -4,6 +4,8 @@ const VendorProfile = require('../../../database/models/VendorProfile');
 const Order = require('../../../database/models/Order');
 const VendorLedger = require('../../../database/models/VendorLedger');
 const PlatformLedger = require('../../../database/models/PlatformLedger');
+const SchoolLedger = require('../../../database/models/SchoolLedger');
+const schoolFinanceService = require('../../school/services/schoolFinance.service');
 // Same rule as ledger.repository computeBalance: rows that do not move the balance.
 const NON_BALANCE_FILTER = { $nor: [{ affectsBalance: false }, { transactionType: 'commission_deduction' }] };
 const Product = require('../../../database/models/Product');
@@ -192,6 +194,7 @@ const reportsService = {
           orderNumber: 1,
           audience: 1,
           createdAt: 1,
+          orderStatus: 1,
           vendorId: '$items.vendorId',
           schoolId: {
             $ifNull: [
@@ -218,7 +221,6 @@ const reportsService = {
 
     let totalGrossSalesPaise = 0;
     let totalAdminCommissionPaise = 0;
-    let totalSchoolCommissionPaise = 0;
     let totalVendorPayoutPaise = 0;
     const orderNumbersSet = new Set();
 
@@ -269,7 +271,6 @@ const reportsService = {
 
       totalGrossSalesPaise += subtotal;
       totalAdminCommissionPaise += adminAmt;
-      totalSchoolCommissionPaise += schoolAmt;
       totalVendorPayoutPaise += vendorAmt;
       if (item.orderNumber) orderNumbersSet.add(item.orderNumber);
 
@@ -289,38 +290,80 @@ const reportsService = {
       if (item.schoolId) {
         const sid = String(item.schoolId);
         if (!schoolStatsMap.has(sid)) {
-          schoolStatsMap.set(sid, { orderNumbers: new Set(), salesPaise: 0, adminPaise: 0, schoolPaise: 0, orderLines: [] });
+          schoolStatsMap.set(sid, { pendingPaise: 0 });
         }
-        const sStat = schoolStatsMap.get(sid);
-        if (item.orderNumber) sStat.orderNumbers.add(item.orderNumber);
-        sStat.salesPaise += subtotal;
-        sStat.adminPaise += adminAmt;
-        sStat.schoolPaise += schoolAmt;
-        sStat.orderLines.push({
-          orderNumber: item.orderNumber || '—',
-          date: item.createdAt || null,
-          channel: item.isKit ? 'Kit' : 'Retail',
-          schoolPercent: schoolP,
-          salesPaise: subtotal,
-          schoolPaise: schoolAmt,
-        });
+        // Commission on orders that are still on their way: it reaches the school's
+        // wallet only once the order is delivered. A failed payment never will.
+        if (item.orderStatus !== 'delivered' && item.orderStatus !== 'payment_failed') {
+          schoolStatsMap.get(sid).pendingPaise += schoolAmt;
+        }
       }
     }
 
+    // School figures come from the same ledger the school's Digital Wallet reads, so
+    // both agree: commission credited on delivered orders, minus withdrawals.
+    // The date range limits earned / withdrawn; the available balance is always all-time.
+    const schoolObjectIds = schools.map((s) => s._id);
+    const schoolDateMatch = Object.keys(createdAtRange).length ? { 'audit.createdAt': createdAtRange } : {};
+    const [schoolCreditRows, schoolPayoutRows, schoolBalanceRows] = await Promise.all([
+      SchoolLedger.find({
+        schoolId: { $in: schoolObjectIds },
+        transactionType: { $in: ['kit_commission_credit', 'retail_commission_credit'] },
+        ...schoolDateMatch,
+      }).lean(),
+      SchoolLedger.aggregate([
+        { $match: { schoolId: { $in: schoolObjectIds }, transactionType: 'payout_debit', ...schoolDateMatch } },
+        { $group: { _id: '$schoolId', total: { $sum: '$amountPaise' } } },
+      ]),
+      SchoolLedger.aggregate([
+        { $match: { schoolId: { $in: schoolObjectIds }, affectsBalance: { $ne: false } } },
+        { $group: { _id: '$schoolId', total: { $sum: '$amountPaise' } } },
+      ]),
+    ]);
+    const creditsBySchool = new Map();
+    for (const r of schoolCreditRows) {
+      const key = String(r.schoolId);
+      if (!creditsBySchool.has(key)) creditsBySchool.set(key, []);
+      creditsBySchool.get(key).push(r);
+    }
+    const paidOutBySchool = new Map(schoolPayoutRows.map((r) => [String(r._id), Math.abs(r.total)]));
+    const balanceBySchool = new Map(schoolBalanceRows.map((r) => [String(r._id), r.total]));
+
+    const ledgerTotals = { earned: 0, kit: 0, retail: 0, base: 0 };
+
     // Process Schools List
-    let enrichedSchools = schools.map((s) => {
+    let enrichedSchools = await Promise.all(schools.map(async (s) => {
       const sid = String(s._id);
-      const st = schoolStatsMap.get(sid) || { orderNumbers: new Set(), salesPaise: 0, adminPaise: 0, schoolPaise: 0, orderLines: [] };
-      const orders = [...st.orderLines]
-        .sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0))
+      const st = schoolStatsMap.get(sid) || { pendingPaise: 0 };
+      // Old rows predate the stored working (order number / sale value / %); fill them
+      // in from the order exactly as the school wallet does.
+      const credits = await schoolFinanceService.enrichCommissionRows(sid, creditsBySchool.get(sid) || []);
+      let earned = 0;
+      let base = 0;
+      const orderNumbers = new Set();
+      for (const r of credits) {
+        earned += r.amountPaise;
+        base += r.baseAmountPaise > 0 ? r.baseAmountPaise : 0;
+        if (r.orderNumber) orderNumbers.add(r.orderNumber);
+        if (r.transactionType === 'kit_commission_credit') ledgerTotals.kit += r.amountPaise;
+        else ledgerTotals.retail += r.amountPaise;
+      }
+      ledgerTotals.earned += earned;
+      ledgerTotals.base += base;
+      const paidOut = paidOutBySchool.get(sid) || 0;
+      const balance = balanceBySchool.get(sid) || 0;
+
+      const orders = credits
+        .slice()
+        .sort((a, b) => new Date(b.audit?.createdAt || 0) - new Date(a.audit?.createdAt || 0))
         .slice(0, 200)
-        .map((l) => ({
-          orderNumber: l.orderNumber,
-          date: l.date,
-          channel: l.channel,
-          schoolPercent: l.schoolPercent,
-          salesRupees: (l.salesPaise / 100).toFixed(2),
-          schoolCommissionRupees: (l.schoolPaise / 100).toFixed(2),
+        .map((r) => ({
+          orderNumber: r.orderNumber || '—',
+          date: r.audit?.createdAt || null,
+          channel: r.transactionType === 'kit_commission_credit' ? 'Kit' : 'Retail',
+          schoolPercent: r.commissionPercent ?? null,
+          salesRupees: r.baseAmountPaise > 0 ? (r.baseAmountPaise / 100).toFixed(2) : null,
+          schoolCommissionRupees: (r.amountPaise / 100).toFixed(2),
         }));
       return {
         _id: s._id,
@@ -336,14 +379,18 @@ const reportsService = {
           kitPercent: parseNum(s.commission?.kitPercent, 0),
         },
         metrics: {
-          ordersCount: st.orderNumbers.size,
-          salesRupees: (st.salesPaise / 100).toFixed(2),
-          adminCommissionRupees: (st.adminPaise / 100).toFixed(2),
-          schoolCommissionRupees: (st.schoolPaise / 100).toFixed(2),
+          ordersCount: orderNumbers.size,
+          salesRupees: (base / 100).toFixed(2),
+          // = Total Earned: what the school's wallet shows as Kits + Marketplace earned
+          schoolCommissionRupees: (earned / 100).toFixed(2),
+          totalEarnedRupees: (earned / 100).toFixed(2),
+          withdrawnRupees: (paidOut / 100).toFixed(2),
+          availableBalanceRupees: (balance / 100).toFixed(2),
+          pendingRupees: (st.pendingPaise / 100).toFixed(2),
         },
         orders,
       };
-    });
+    }));
 
     if (searchRegex) {
       enrichedSchools = enrichedSchools.filter(
@@ -446,14 +493,16 @@ const reportsService = {
     }
 
     const effectiveAdminP = totalGrossSalesPaise > 0 ? ((totalAdminCommissionPaise / totalGrossSalesPaise) * 100).toFixed(1) : '10.0';
-    const effectiveSchoolP = totalGrossSalesPaise > 0 ? ((totalSchoolCommissionPaise / totalGrossSalesPaise) * 100).toFixed(1) : '0.0';
+    // School figures are ledger-based (delivered orders only), so the average % is
+    // measured against the sale value those credits were calculated on.
+    const effectiveSchoolP = ledgerTotals.base > 0 ? ((ledgerTotals.earned / ledgerTotals.base) * 100).toFixed(1) : '0.0';
     const effectiveVendorP = totalGrossSalesPaise > 0 ? ((totalVendorPayoutPaise / totalGrossSalesPaise) * 100).toFixed(1) : '90.0';
 
     return {
       overview: {
         totalGrossSalesRupees: (totalGrossSalesPaise / 100).toFixed(2),
         adminCommissionRupees: (totalAdminCommissionPaise / 100).toFixed(2),
-        schoolCommissionRupees: (totalSchoolCommissionPaise / 100).toFixed(2),
+        schoolCommissionRupees: (ledgerTotals.earned / 100).toFixed(2),
         vendorPayoutRupees: (totalVendorPayoutPaise / 100).toFixed(2),
         totalOrdersCount: orderNumbersSet.size,
         totalSchoolsCount: schools.length,
@@ -468,13 +517,13 @@ const reportsService = {
         kits: {
           salesRupees: (channelStats.kits.salesPaise / 100).toFixed(2),
           adminCommissionRupees: (channelStats.kits.adminPaise / 100).toFixed(2),
-          schoolCommissionRupees: (channelStats.kits.schoolPaise / 100).toFixed(2),
+          schoolCommissionRupees: (ledgerTotals.kit / 100).toFixed(2),
           vendorPayoutRupees: (channelStats.kits.vendorPaise / 100).toFixed(2),
         },
         retail: {
           salesRupees: (channelStats.retail.salesPaise / 100).toFixed(2),
           adminCommissionRupees: (channelStats.retail.adminPaise / 100).toFixed(2),
-          schoolCommissionRupees: (channelStats.retail.schoolPaise / 100).toFixed(2),
+          schoolCommissionRupees: (ledgerTotals.retail / 100).toFixed(2),
           vendorPayoutRupees: (channelStats.retail.vendorPaise / 100).toFixed(2),
         },
       },
