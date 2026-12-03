@@ -352,22 +352,25 @@ const CommissionAnalyticsManagement = () => {
                   <th className="py-3.5 px-4">City</th>
                   <th className="py-3.5 px-4 text-center">Configured Rates</th>
                   <th className="py-3.5 px-4 text-center">Orders</th>
-                  <th className="py-3.5 px-4 text-right">Gross GMV Sales</th>
-                  <th className="py-3.5 px-4 text-right">School Commission (₹)</th>
+                  <th className="py-3.5 px-4 text-right">Delivered Sales</th>
+                  <th className="py-3.5 px-4 text-right">Total Earned (₹)</th>
+                  <th className="py-3.5 px-4 text-right">Withdrawn</th>
+                  <th className="py-3.5 px-4 text-right">Available Balance</th>
+                  <th className="py-3.5 px-4 text-right" title="Commission on orders not delivered yet. It reaches the school wallet after delivery.">Pending</th>
                   <th className="py-3.5 px-4 text-center">Details</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100 font-bold text-gray-700">
                 {loading ? (
                   <tr>
-                    <td colSpan={7} className="py-12 text-center text-gray-400">
+                    <td colSpan={10} className="py-12 text-center text-gray-400">
                       <Loader2 size={24} className="animate-spin text-indigo-600 mx-auto mb-2" />
                       Loading school financials...
                     </td>
                   </tr>
                 ) : filteredSchools.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="py-12 text-center text-gray-400 font-bold">
+                    <td colSpan={10} className="py-12 text-center text-gray-400 font-bold">
                       No schools found matching search criteria.
                     </td>
                   </tr>
@@ -397,9 +400,12 @@ const CommissionAnalyticsManagement = () => {
                       <td className="py-3.5 px-4 text-right font-black text-gray-900">₹{s.metrics.salesRupees}</td>
                       <td className="py-3.5 px-4 text-right font-black text-emerald-700">
                         <span className="px-2.5 py-1 bg-emerald-50 text-emerald-800 border border-emerald-200/80 rounded-xl">
-                          ₹{s.metrics.schoolCommissionRupees}
+                          ₹{s.metrics.totalEarnedRupees}
                         </span>
                       </td>
+                      <td className="py-3.5 px-4 text-right font-bold text-gray-600">₹{s.metrics.withdrawnRupees}</td>
+                      <td className="py-3.5 px-4 text-right font-black text-blue-800">₹{s.metrics.availableBalanceRupees}</td>
+                      <td className="py-3.5 px-4 text-right font-bold text-amber-700">₹{s.metrics.pendingRupees}</td>
                       <td className="py-3.5 px-4 text-center">
                         <button type="button" onClick={() => setSelectedSchool(s)}
                           className="px-3 py-1.5 bg-gray-100 hover:bg-purple-50 hover:text-purple-700 text-gray-600 rounded-xl font-black text-[10px] uppercase transition-all">
@@ -422,7 +428,8 @@ const CommissionAnalyticsManagement = () => {
             <div className="bg-[#0B1528] text-white p-5">
               <h3 className="text-base font-black">{selectedSchool.name}</h3>
               <p className="text-xs text-gray-300 mt-1">
-                Total school commission: <strong className="text-emerald-300">₹{selectedSchool.metrics.schoolCommissionRupees}</strong>
+                Total earned: <strong className="text-emerald-300">₹{selectedSchool.metrics.totalEarnedRupees}</strong>
+                {' '}• Available: <strong className="text-blue-300">₹{selectedSchool.metrics.availableBalanceRupees}</strong>
                 {' '}• {selectedSchool.metrics.ordersCount} orders
                 {(fromDate || toDate) ? ` • ${fromDate || '…'} to ${toDate || '…'}` : ''}
               </p>
@@ -448,8 +455,8 @@ const CommissionAnalyticsManagement = () => {
                         <td className="py-2 px-2 font-mono">{o.orderNumber}</td>
                         <td className="py-2 px-2">{o.date ? new Date(o.date).toLocaleDateString() : '—'}</td>
                         <td className="py-2 px-2">{o.channel}</td>
-                        <td className="py-2 px-2 text-right">₹{o.salesRupees}</td>
-                        <td className="py-2 px-2 text-center">{o.schoolPercent}%</td>
+                        <td className="py-2 px-2 text-right">{o.salesRupees ? `₹${o.salesRupees}` : '—'}</td>
+                        <td className="py-2 px-2 text-center">{o.schoolPercent != null ? `${o.schoolPercent}%` : '—'}</td>
                         <td className="py-2 px-2 text-right text-emerald-700 font-black">₹{o.schoolCommissionRupees}</td>
                       </tr>
                     ))}
