@@ -1,4 +1,5 @@
 const logger = require('../../common/logger');
+const { indiaParts, indiaDayStart, indiaDayEnd } = require('../../utils/indiaTime');
 const notificationService = require('./notification.service');
 const VendorProfile = require('../../database/models/VendorProfile');
 const User = require('../../database/models/User');
@@ -964,20 +965,17 @@ const triggerService = {
       const Notification = require('../../database/models/Notification');
 
       const dateObj = new Date(targetDate);
-      const month = dateObj.getMonth() + 1;
-      const day = dateObj.getDate();
-      const utcMonth = dateObj.getUTCMonth() + 1;
-      const utcDay = dateObj.getUTCDate();
+      // "Today" and each date of birth are read on the India calendar, not the server's. A DOB
+      // saved as midnight UTC (05:30 IST) and one saved as midnight IST (18:30 UTC the day
+      // before) both fall on the same India date, so one comparison covers both.
+      const { month, day } = indiaParts(dateObj);
 
       const isBirthdayToday = (dobDate) => {
         if (!dobDate) return false;
         const d = new Date(dobDate);
         if (isNaN(d.getTime())) return false;
-        const m = d.getMonth() + 1;
-        const dy = d.getDate();
-        const um = d.getUTCMonth() + 1;
-        const udy = d.getUTCDate();
-        return (m === month && dy === day) || (um === utcMonth && udy === utcDay) || (m === utcMonth && dy === utcDay) || (um === month && udy === day);
+        const dob = indiaParts(d);
+        return dob.month === month && dob.day === day;
       };
 
       // Find active Students whose DOB month and day match today
@@ -1033,10 +1031,10 @@ const triggerService = {
 
       if (!candidates.length) return;
 
-      const startOfDay = new Date(dateObj);
-      startOfDay.setHours(0, 0, 0, 0);
-      const endOfDay = new Date(dateObj);
-      endOfDay.setHours(23, 59, 59, 999);
+      // The "already sent today" window is the India day, so a server in UTC does not split
+      // one India morning across two days.
+      const startOfDay = indiaDayStart(dateObj);
+      const endOfDay = indiaDayEnd(dateObj);
 
       for (const candidate of candidates) {
         const studentIdStr = String(candidate.studentId);

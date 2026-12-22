@@ -43,6 +43,8 @@ const publicBannerQuery = paginationQuery.keys({
   audience: Joi.string().valid('parent', 'school', 'all').default('parent'),
   position: Joi.string().valid('home_top', 'home_side', 'home_middle', 'category_top', 'cart').optional(),
   isActive: Joi.string().valid('true', 'false').optional(),
+  // Which category page is asking (category_top banners only)
+  headerId: objectId.optional(),
 });
 
 const publicReelQuery = paginationQuery.keys({

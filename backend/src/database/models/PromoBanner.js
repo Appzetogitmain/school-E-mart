@@ -16,6 +16,9 @@ const promoBannerSchema = new mongoose.Schema({
     enum: ['home_top', 'home_side', 'home_middle', 'category_top', 'cart'],
     required: true
   },
+  // Only used by `category_top` banners: the header category page (Stationary, Books...) the
+  // banner belongs to. Empty = shown on every category page.
+  headerCategoryId: { type: mongoose.Schema.Types.ObjectId, ref: 'HeaderCategory', default: null },
   displayOrder: { type: Number, default: 0 },
   validFrom: { type: Date, required: true },
   validUntil: { type: Date, required: true },

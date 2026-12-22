@@ -329,7 +329,9 @@ const otpService = {
     let user = anyUser;
     if (!user) {
       user = await User.create({
-        refId: generateUserRefId('C'),
+        // 'P' because the customer is a parent-role user and User.refId only accepts
+        // SEM-(P|ADM|TCH|VEN|SADM)-...; the old 'C' prefix failed validation on create.
+        refId: generateUserRefId('P'),
         role: ROLES.PARENT,
         status: 'active',
         name: (name && name.trim()) || 'Customer',

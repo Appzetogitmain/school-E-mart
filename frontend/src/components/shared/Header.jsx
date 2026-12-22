@@ -6,8 +6,7 @@ import VendorContactModal from './VendorContactModal';
 
 const categories = [
   'Furniture', 'Teaching & Learning', 'Books', 'Toys & Sports', 
-  'Technology', 'Stationary', 'Uniform', 'Electrical', 
-  'Bathroom', 'Plumbing', 'Transport'
+  'Technology', 'Stationary', 'Uniform', 'Transport'
 ];
 
 const Header = () => {

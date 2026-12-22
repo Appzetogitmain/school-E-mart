@@ -1,10 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Phone, Lock, ArrowRight, ChevronLeft } from 'lucide-react';
+import { Phone, Lock, ArrowRight, ChevronLeft, User } from 'lucide-react';
 import useAuthStore from '../../../store/useAuthStore';
 import * as authApi from '../../../services/authApi';
 import { getErrorMessage } from '../../../utils/apiHelpers';
 import { getLoginRedirectPath } from '../../../utils/mappers/userMapper';
+import { isAccountNotFound, cleanCustomerName, isValidCustomerName } from '../../../utils/authErrors';
 
 const AppAuthPage = () => {
   const navigate = useNavigate();
@@ -22,6 +23,13 @@ const AppAuthPage = () => {
   // be filled in for the user. With OTP on, the response carries no code and this
   // stays empty.
   const [prefilledOtp, setPrefilledOtp] = useState('');
+  // Steps: 2 = mobile number, 3 = OTP, 4 = name (only for a shopper who is not from a school).
+  // 'login' = a parent a school has added; 'customer' = someone signing up on their own.
+  const [flow, setFlow] = useState('login');
+  const [customerName, setCustomerName] = useState('');
+  // Set when the number is unknown to the school register, so the page can offer to
+  // continue as a customer instead of just refusing.
+  const [unknownPhone, setUnknownPhone] = useState('');
 
   useEffect(() => {
     if (showSplash) {
@@ -40,18 +48,50 @@ const AppAuthPage = () => {
 
   const handleBack = () => {
     setError('');
-    if (step > 2) {
-      setStep(step - 1);
+    if (step === 3 && flow === 'customer') {
+      setStep(4);
+    } else if (step > 2) {
+      setFlow('login');
+      setStep(2);
     } else navigate(-1);
   };
 
   const handleSendOtp = async (phone) => {
     setError('');
+    setUnknownPhone('');
     setLoading(true);
     try {
       const result = await authApi.requestParentOtp(phone);
+      setFlow('login');
       setPrefilledOtp(result?.otpBypassed ? result.otp || '' : '');
       setContactValue(phone);
+      setStep(3);
+    } catch (err) {
+      if (isAccountNotFound(err)) {
+        // Not a school parent. Not an error for a shopper: offer to continue as a customer.
+        setUnknownPhone(phone);
+      } else {
+        setError(getErrorMessage(err, 'Unable to send OTP. Please try again.'));
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleContinueAsCustomer = (phone) => {
+    setError('');
+    setContactValue(phone);
+    setFlow('customer');
+    setStep(4);
+  };
+
+  const handleSendCustomerOtp = async (name) => {
+    setError('');
+    setLoading(true);
+    try {
+      const result = await authApi.requestCustomerOtp(contactValue);
+      setCustomerName(cleanCustomerName(name));
+      setPrefilledOtp(result?.otpBypassed ? result.otp || '' : '');
       setStep(3);
     } catch (err) {
       setError(getErrorMessage(err, 'Unable to send OTP. Please try again.'));
@@ -60,11 +100,20 @@ const AppAuthPage = () => {
     }
   };
 
+  const handleResendOtp = async (phone) => {
+    const result = flow === 'customer'
+      ? await authApi.requestCustomerOtp(phone)
+      : await authApi.requestParentOtp(phone);
+    setPrefilledOtp(result?.otpBypassed ? result.otp || '' : '');
+  };
+
   const handleVerifyOtp = async (otp) => {
     setError('');
     setLoading(true);
     try {
-      const authData = await authApi.verifyParentOtp(contactValue, otp);
+      const authData = flow === 'customer'
+        ? await authApi.verifyCustomerOtp(contactValue, otp, customerName)
+        : await authApi.verifyParentOtp(contactValue, otp);
       loginFromAuthResponse(authData, 'parent');
       navigate(getLoginRedirectPath(authData.user, 'parent'));
     } catch (err) {
@@ -83,6 +132,9 @@ const AppAuthPage = () => {
             onError={setError}
             error={error}
             loading={loading}
+            unknownPhone={unknownPhone}
+            onClearUnknown={() => setUnknownPhone('')}
+            onContinueAsCustomer={handleContinueAsCustomer}
           />
         );
       case 3:
@@ -91,6 +143,18 @@ const AppAuthPage = () => {
             phone={contactValue}
             prefilledOtp={prefilledOtp}
             onVerifyOtp={handleVerifyOtp}
+            onResendOtp={handleResendOtp}
+            onError={setError}
+            error={error}
+            loading={loading}
+          />
+        );
+      case 4:
+        return (
+          <CustomerName
+            phone={contactValue}
+            initialName={customerName}
+            onSubmit={handleSendCustomerOtp}
             onError={setError}
             error={error}
             loading={loading}
@@ -103,6 +167,9 @@ const AppAuthPage = () => {
             onError={setError}
             error={error}
             loading={loading}
+            unknownPhone={unknownPhone}
+            onClearUnknown={() => setUnknownPhone('')}
+            onContinueAsCustomer={handleContinueAsCustomer}
           />
         );
     }
@@ -158,7 +225,7 @@ const AppAuthPage = () => {
           <div className="flex-1">{renderStep()}</div>
           <div className="mt-auto py-2 text-center shrink-0">
             <p className="text-gray-400 text-xs font-bold leading-relaxed">
-              To register, please contact your school administrator.
+              Not from a school? Enter your number and continue as a customer.
             </p>
           </div>
         </div>
@@ -167,7 +234,62 @@ const AppAuthPage = () => {
   );
 };
 
-const ContactInput = ({ onSendOtp, onError, error, loading }) => {
+const CustomerName = ({ phone, initialName = '', onSubmit, onError, error, loading }) => {
+  const [name, setName] = useState(initialName);
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (!isValidCustomerName(name)) return onError('Please enter your name');
+    await onSubmit(name);
+  };
+
+  const ok = isValidCustomerName(name) && !loading;
+
+  return (
+    <div className="animate-in fade-in slide-in-from-right-4 duration-500">
+      <h1 className="text-3xl font-bold text-deep-purple mb-2">Create your account</h1>
+      <p className="text-gray-400 text-sm mb-10">
+        Continuing as a customer with <span className="font-semibold text-black">{phone}</span>. Tell us your name.
+      </p>
+      <form onSubmit={handleSubmit} className="space-y-6">
+        <div className="space-y-2">
+          <label className="block text-[13px] font-semibold text-black ml-1">Your name</label>
+          <div className="relative group">
+            <User className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 group-focus-within:text-primary transition-colors" size={20} />
+            <input
+              type="text"
+              data-testid="customer-name-input"
+              value={name}
+              maxLength={60}
+              onChange={(e) => {
+                setName(e.target.value);
+                if (error) onError('');
+              }}
+              placeholder="e.g. Meera Sharma"
+              className="w-full pl-12 pr-4 py-4 bg-gray-50 border-none rounded-2xl text-base focus:ring-2 focus:ring-primary/10 outline-none transition-all font-medium text-black placeholder-gray-300"
+            />
+          </div>
+          {error && <p className="text-red-500 text-[11px] font-medium ml-1 mt-1">{error}</p>}
+        </div>
+        <button
+          type="submit"
+          disabled={!ok}
+          className={`w-full py-4 font-medium rounded-2xl flex items-center justify-center gap-3 transition-all duration-300 ${
+            ok ? 'bg-primary text-white shadow-xl shadow-primary/20 active:scale-95 cursor-pointer' : 'bg-gray-50 text-gray-300 border border-gray-100 cursor-not-allowed'
+          }`}
+        >
+          {loading ? (
+            <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+          ) : (
+            <>Send OTP <ArrowRight size={20} /></>
+          )}
+        </button>
+      </form>
+    </div>
+  );
+};
+
+const ContactInput = ({ onSendOtp, onError, error, loading, unknownPhone = '', onClearUnknown, onContinueAsCustomer }) => {
   const [phone, setPhone] = useState('');
 
   const handleSubmit = async (e) => {
@@ -192,6 +314,7 @@ const ContactInput = ({ onSendOtp, onError, error, loading }) => {
               onChange={(e) => {
                 setPhone(e.target.value);
                 if (error) onError('');
+                if (unknownPhone) onClearUnknown?.();
               }}
               placeholder="e.g. 9876543210"
               maxLength={10}
@@ -200,6 +323,23 @@ const ContactInput = ({ onSendOtp, onError, error, loading }) => {
           </div>
           {error && <p className="text-red-500 text-[11px] font-medium ml-1 mt-1">{error}</p>}
         </div>
+
+        {unknownPhone && (
+          <div data-testid="unknown-number-panel" className="rounded-2xl bg-primary/5 border border-primary/10 p-4 space-y-3">
+            <p className="text-[12px] text-gray-600 font-medium leading-relaxed">
+              This number is not linked to a school yet. If your child's school added you, check the number.
+              Otherwise you can still shop with us as a customer.
+            </p>
+            <button
+              type="button"
+              data-testid="continue-as-customer"
+              onClick={() => onContinueAsCustomer?.(unknownPhone)}
+              className="w-full py-3 bg-white text-primary font-semibold rounded-xl border border-primary/30 active:scale-95 transition-all"
+            >
+              New here? Continue as a customer
+            </button>
+          </div>
+        )}
         <button
           type="submit"
           disabled={loading || phone.replace(/\D/g, '').length !== 10}

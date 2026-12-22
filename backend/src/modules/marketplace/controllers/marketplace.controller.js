@@ -56,6 +56,7 @@ const mapPublicBanner = (banner) => ({
   targetAudience: banner.targetAudience,
   position: banner.position,
   placement: banner.position === 'home_top' ? 'main' : banner.position === 'home_side' ? 'side' : banner.position,
+  headerCategoryId: banner.headerCategoryId || null,
   displayOrder: banner.displayOrder,
   status: banner.status,
   isActive: banner.status === 'active',

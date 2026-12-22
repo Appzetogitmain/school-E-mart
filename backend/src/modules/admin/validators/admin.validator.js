@@ -136,6 +136,7 @@ const bannerSchema = Joi.object({
   linkUrl: Joi.string().trim().uri().optional(),
   targetAudience: Joi.string().valid('all', 'parent', 'school').default('all'),
   position: Joi.string().valid('home_top', 'home_side', 'home_middle', 'category_top', 'cart').required(),
+  headerCategoryId: objectId.allow(null).optional(),
   displayOrder: Joi.number().integer().min(0).default(0),
   validFrom: Joi.date().iso().required(),
   validUntil: Joi.date().iso().required(),

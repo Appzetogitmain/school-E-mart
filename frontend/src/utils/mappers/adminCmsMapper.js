@@ -23,6 +23,11 @@ export const mapBannerForAdmin = (banner) => {
     slug: banner?.title?.toLowerCase?.().replace(/\s+/g, '_') || 'banner',
     category: banner?.position || 'home_top',
     audience: banner?.targetAudience || 'all',
+    // Category page this banner belongs to ('' = every category page); only used by category_top
+    headerCategoryId:
+      (typeof banner?.headerCategoryId === 'object' && banner.headerCategoryId
+        ? banner.headerCategoryId._id || banner.headerCategoryId.id
+        : banner?.headerCategoryId) || '',
     orderRank: banner?.displayOrder ?? 0,
     imageUrl,
     targetUrl: banner?.linkUrl || '',
@@ -31,7 +36,16 @@ export const mapBannerForAdmin = (banner) => {
   };
 };
 
-export const mapBannerPayload = ({ slug, audience, position = 'home_top', orderRank, targetUrl, isActive, imageId }) => {
+export const mapBannerPayload = ({
+  slug,
+  audience,
+  position = 'home_top',
+  headerCategoryId,
+  orderRank,
+  targetUrl,
+  isActive,
+  imageId,
+}) => {
   const now = new Date();
   const validUntil = new Date(now);
   validUntil.setFullYear(validUntil.getFullYear() + 1);
@@ -46,6 +60,8 @@ export const mapBannerPayload = ({ slug, audience, position = 'home_top', orderR
     linkUrl,
     targetAudience: audience || 'all',
     position,
+    // Only a category page banner is tied to a category; null clears it when a banner is moved elsewhere
+    headerCategoryId: position === 'category_top' && headerCategoryId ? headerCategoryId : null,
     displayOrder: Number.parseInt(orderRank, 10) || 0,
     validFrom: now.toISOString(),
     validUntil: validUntil.toISOString(),

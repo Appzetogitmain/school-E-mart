@@ -171,6 +171,14 @@ const cmsService = {
       filter.targetAudience = { $in: [query.audience, 'all'] };
     }
 
+    // A category page gets the banners made for it plus the ones made for every category
+    // (no category chosen). Without a page, only the "every category" ones are returned.
+    if (query.headerId) {
+      filter.headerCategoryId = { $in: [query.headerId, null] };
+    } else if (query.position === 'category_top') {
+      filter.headerCategoryId = null;
+    }
+
     const { data, pagination } = await promoBannerRepository.paginatePublic(filter, query);
     return {
       data: data.map(withBannerImageUrl),

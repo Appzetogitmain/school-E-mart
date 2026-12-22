@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { ChevronRight, Filter, SlidersHorizontal, Grid, List, Search } from 'lucide-react';
 import ProductCard from '../../components/ui/ProductCard';
+import CategoryBanners from './CategoryBanners';
 import { ROUTES } from '../../constants/routes';
 import { useCategoryTree } from '../../hooks/useCategoryTree';
 import { useProducts } from '../../hooks/useProducts';
@@ -11,7 +12,7 @@ import { sortKeyFromLabel } from '../../utils/mappers/productMapper';
 const CategoryPage = () => {
   const { slug } = useParams();
   const [sortBy, setSortBy] = useState('newest');
-  const { tree } = useCategoryTree();
+  const { tree, loading: treeLoading } = useCategoryTree();
 
   const taxonomy = useMemo(() => resolveTaxonomyFromParam(tree, slug), [tree, slug]);
 
@@ -64,6 +65,9 @@ const CategoryPage = () => {
           </div>
         </div>
       </div>
+
+      {/* Wait for the category tree so we know which category page this is before asking for its banners */}
+      {!treeLoading && <CategoryBanners headerId={taxonomy.header?.id} />}
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
         <div className="flex flex-col lg:flex-row gap-10">

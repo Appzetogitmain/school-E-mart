@@ -4,11 +4,19 @@ import {
   Plus, Edit3, Trash2, X, Upload, Image as ImageIcon, CheckCircle, ChevronRight, Link as LinkIcon, Tag, Trash, Camera
 } from 'lucide-react';
 import { listBanners, deleteBanner, createBanner, updateBanner, uploadAdminFile } from '../../../services/adminApi';
+import { listHeaderCategories } from '../../../services/catalogApi';
 import { getErrorMessage } from '../../../utils/apiHelpers';
 import { mapBannerForAdmin, mapBannerPayload } from '../../../utils/mappers/adminCmsMapper';
 
+// Positions the admin can pick in this form (cart / home_middle banners are kept as they are)
+const EDITABLE_PLACEMENTS = ['home_top', 'home_side', 'category_top'];
+
 const PromoHomeBanners = () => {
   const [banners, setBanners] = useState([]);
+  // Website category pages (Stationary, Books...) a category page banner can be shown on
+  const [headerCategories, setHeaderCategories] = useState([]);
+  // '' = every category page
+  const [headerCategoryId, setHeaderCategoryId] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -58,6 +66,26 @@ const PromoHomeBanners = () => {
     return () => window.clearTimeout(timer);
   }, [loadBanners]);
 
+  useEffect(() => {
+    let cancelled = false;
+    listHeaderCategories({ limit: 100 })
+      .then(({ data }) => {
+        if (!cancelled) {
+          setHeaderCategories(
+            (Array.isArray(data) ? data : []).map((h) => ({ id: h._id || h.id, name: h.name }))
+          );
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setHeaderCategories([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const headerCategoryName = (id) => headerCategories.find((h) => h.id === id)?.name;
+
   const handleDeleteBanner = async (banner) => {
     if (!window.confirm('Delete this banner?')) return;
     try {
@@ -94,6 +122,7 @@ const PromoHomeBanners = () => {
     setTargetCategory('Kits');
     setTargetAudience('parent');
     setPlacement('home_top');
+    setHeaderCategoryId('');
     setOrderRank('0');
     setTargetUrl('');
     setIsActive(true);
@@ -108,7 +137,8 @@ const PromoHomeBanners = () => {
     setBannerSlug(banner.slug);
     setTargetCategory(categories.includes(banner.category) ? banner.category : 'All');
     setTargetAudience(banner.audience || 'all');
-    setPlacement(banner.category === 'home_side' ? 'home_side' : 'home_top');
+    setPlacement(EDITABLE_PLACEMENTS.includes(banner.category) ? banner.category : 'home_top');
+    setHeaderCategoryId(banner.headerCategoryId || '');
     setOrderRank(banner.orderRank.toString());
     setTargetUrl(banner.targetUrl);
     setIsActive(banner.status === 'Active');
@@ -168,10 +198,11 @@ const PromoHomeBanners = () => {
           slug: bannerSlug,
           category: targetCategory,
           audience: targetAudience,
-          // keep other positions (cart / category banners) as they are; only home placements are switchable
-          position: ['home_top', 'home_side'].includes(existingBanner?.category) || !existingBanner?.category
+          // keep other positions (cart / home_middle banners) as they are; only the placements in this form are switchable
+          position: EDITABLE_PLACEMENTS.includes(existingBanner?.category) || !existingBanner?.category
             ? placement
             : existingBanner.category,
+          headerCategoryId,
           orderRank,
           targetUrl,
           isActive,
@@ -197,6 +228,7 @@ const PromoHomeBanners = () => {
             category: targetCategory,
             audience: targetAudience,
             position: placement,
+            headerCategoryId,
             orderRank: startRank + idx,
             targetUrl,
             isActive,
@@ -280,7 +312,7 @@ const PromoHomeBanners = () => {
               {/* Category tag overlay on top left */}
               <div className="absolute top-3 left-3 flex gap-1.5 select-none">
                 <span className="bg-indigo-600 text-white text-[8px] font-black uppercase tracking-widest px-2.5 py-1 rounded-full shadow border border-white/10">
-                  {{ home_top: 'Main', home_side: 'Side', home_middle: 'Middle', category_top: 'Category', cart: 'Cart' }[b.category] || b.category || 'All'}
+                  {{ home_top: 'Main', home_side: 'Side', home_middle: 'Middle', category_top: 'Category page', cart: 'Cart' }[b.category] || b.category || 'All'}
                 </span>
                 
                 <span className={`px-2.5 py-0.5 rounded-full text-[8px] font-black uppercase tracking-wider border ${
@@ -325,7 +357,17 @@ const PromoHomeBanners = () => {
                   {b.slug}
                 </h4>
                 <span className="block text-[8px] text-gray-400 font-extrabold mt-1 select-text">
-                  Category: <span className="text-indigo-600 uppercase font-black">{b.category || 'All'}</span>
+                  {b.category === 'category_top' ? (
+                    <>
+                      Shown on: <span data-testid="banner-target-page" className="text-indigo-600 uppercase font-black">
+                        {b.headerCategoryId ? (headerCategoryName(b.headerCategoryId) || 'One category') : 'All category pages'}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      Category: <span className="text-indigo-600 uppercase font-black">{b.category || 'All'}</span>
+                    </>
+                  )}
                 </span>
               </div>
 
@@ -465,7 +507,8 @@ const PromoHomeBanners = () => {
                 )}
               </div>
 
-              {/* Choose Category field */}
+              {/* Choose Category field (legacy tag, only meaningful for home banners) */}
+              {placement !== 'category_top' && (
               <div className="space-y-1.5">
                 <label className="flex items-center gap-1 text-gray-400 uppercase tracking-wide text-[9px] font-black select-none">
                   <Tag size={10} />
@@ -485,21 +528,43 @@ const PromoHomeBanners = () => {
                 </select>
                 <span className="block text-[8px] text-gray-400 font-medium">Allows uploading multiple banners for the same category.</span>
               </div>
+              )}
 
-              {/* Placement on the home page */}
+              {/* Where the banner appears on the website */}
               <div className="space-y-1.5">
-                <label htmlFor="banner-placement" className="block text-gray-400 uppercase tracking-wide text-[9px] font-black">Banner position on home page *</label>
+                <label htmlFor="banner-placement" className="block text-gray-400 uppercase tracking-wide text-[9px] font-black">Banner position *</label>
                 <select
                   id="banner-placement"
                   value={placement}
                   onChange={(e) => setPlacement(e.target.value)}
                   className="w-full bg-white border border-gray-200 rounded-xl px-4 py-2.5 focus:outline-none focus:ring-2 focus:ring-indigo-500/25 font-bold cursor-pointer"
                 >
-                  <option value="home_top">Main banner (big slider)</option>
-                  <option value="home_side">Side banner (right side)</option>
+                  <option value="home_top">Home page - Main banner (big slider)</option>
+                  <option value="home_side">Home page - Side banner (right side)</option>
+                  <option value="category_top">Category page banner (top of a category page)</option>
                 </select>
-                <span className="block text-[8px] text-gray-400 font-medium">Main = rotating big banner. Side = the smaller banners shown on the right.</span>
+                <span className="block text-[8px] text-gray-400 font-medium">Main = rotating big banner. Side = the smaller banners shown on the right. Category page = banner at the top of a category page such as Stationary or Books.</span>
               </div>
+
+              {/* Which category page (only for category page banners) */}
+              {placement === 'category_top' && (
+                <div className="space-y-1.5">
+                  <label htmlFor="banner-header-category" className="block text-gray-400 uppercase tracking-wide text-[9px] font-black">Show on which category page? *</label>
+                  <select
+                    id="banner-header-category"
+                    data-testid="banner-header-category"
+                    value={headerCategoryId}
+                    onChange={(e) => setHeaderCategoryId(e.target.value)}
+                    className="w-full bg-white border border-gray-200 rounded-xl px-4 py-2.5 focus:outline-none focus:ring-2 focus:ring-indigo-500/25 font-bold cursor-pointer"
+                  >
+                    <option value="">All category pages</option>
+                    {headerCategories.map((h) => (
+                      <option key={h.id} value={h.id}>{h.name}</option>
+                    ))}
+                  </select>
+                  <span className="block text-[8px] text-gray-400 font-medium">Pick one category to show this banner only on that page. Recommended image size: 1600 x 400 px (wide).</span>
+                </div>
+              )}
 
               {/* Audience selection */}
               <div className="space-y-1.5">

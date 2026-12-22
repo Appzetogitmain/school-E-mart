@@ -1,20 +1,13 @@
 const logger = require('../../common/logger');
 const triggerService = require('./trigger.service');
+const { indiaParts, msUntilNextIndiaHour } = require('../../utils/indiaTime');
 
-const TWENTY_FOUR_HOURS_MS = 24 * 60 * 60 * 1000;
+// Birthday alerts go out at 8:00 AM India time, whatever timezone the server runs in.
+const BIRTHDAY_HOUR_IST = 8;
 
 let timeoutId = null;
-let intervalId = null;
 
-const getMsUntilNext8AM = () => {
-  const now = new Date();
-  const next8AM = new Date();
-  next8AM.setHours(8, 0, 0, 0);
-  if (now >= next8AM) {
-    next8AM.setDate(next8AM.getDate() + 1);
-  }
-  return next8AM.getTime() - now.getTime();
-};
+const getMsUntilNext8AM = (now = new Date()) => msUntilNextIndiaHour(BIRTHDAY_HOUR_IST, now);
 
 const runBirthdayCheck = () => {
   try {
@@ -24,23 +17,28 @@ const runBirthdayCheck = () => {
   }
 };
 
-const startBirthdayScheduler = () => {
-  if (timeoutId || intervalId) return;
-
-  logger.info('Initializing Student Birthday Notification Scheduler (Scheduled for 8:00 AM daily)...');
-
-  const msUntil8AM = getMsUntilNext8AM();
-
-  // Schedule first run at 8:00 AM
+// Each day's run schedules the next one, so the time is re-worked from the clock every day
+// instead of drifting on a fixed 24h interval.
+const scheduleNext = () => {
   timeoutId = setTimeout(() => {
     timeoutId = null;
     runBirthdayCheck();
+    scheduleNext();
+  }, getMsUntilNext8AM());
+};
 
-    // After first 8:00 AM run, repeat every 24 hours at 8:00 AM
-    intervalId = setInterval(() => {
-      runBirthdayCheck();
-    }, TWENTY_FOUR_HOURS_MS);
-  }, msUntil8AM);
+const startBirthdayScheduler = ({ catchUp = true } = {}) => {
+  if (timeoutId) return;
+
+  logger.info('Initializing Student Birthday Notification Scheduler (8:00 AM India time, daily)...');
+
+  // A restart or deploy after 8:00 AM IST would otherwise skip today's alerts until tomorrow.
+  // Safe to run again: the check skips any student already notified today.
+  if (catchUp && indiaParts().hour >= BIRTHDAY_HOUR_IST) {
+    runBirthdayCheck();
+  }
+
+  scheduleNext();
 };
 
 const stopBirthdayScheduler = () => {
@@ -48,15 +46,11 @@ const stopBirthdayScheduler = () => {
     clearTimeout(timeoutId);
     timeoutId = null;
   }
-  if (intervalId) {
-    clearInterval(intervalId);
-    intervalId = null;
-  }
 };
 
 module.exports = {
   startBirthdayScheduler,
   stopBirthdayScheduler,
   getMsUntilNext8AM,
+  BIRTHDAY_HOUR_IST,
 };
-

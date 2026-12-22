@@ -84,9 +84,6 @@ const Footer = () => {
               <p><strong className="text-black/60">Technology</strong> - Amplifiers & Speaker | Anti Virus & Office Software | Audio Accessories | Cameras & CCTV Accessories | Computer Accessories | Document Camera | DVR | Interactive Whiteboard | Laptops, Desktop & Monitors | Laser Pen | Networking & Internet Devices | Operating System | Pendrives & Memory Card | Printer & Inks | Projectors & Accessories | School Management | Student Assessment System | Podium</p>
               <p><strong className="text-black/60">Office & Stationery</strong> - Art & Craft | Binders | Corrections | Desk Accessories | Erasers & Sharpners | Files & Folders | Geometry Set | Markers & Highlighters | Office Electronics | Paper & Cards | Pencil Box | Pencils | Pens & Refills | Staplers & Punches | Sticky Notes</p>
               <p><strong className="text-black/60">Uniform, Shoes & Accessories</strong> - Caps, Tie & Belt | Formal Shoes | Formal Uniform | Lunch Box | Others | Sandals & Floaters | School Bags | Sneakers | Sports & Outdoor | Sports Uniform</p>
-              <p><strong className="text-black/60">Electrical</strong> - Cables & Wires | Circuit Breaker | Conduits | Distribution Boards | Electrical Accessories | Electrical Appliances | Lights, Bulbs & Fittings | Power Back-up System | Switches & Accessories</p>
-              <p><strong className="text-black/60">Bathroom</strong> - Bath Accessories | Commodes | Electronic Flushing System | Health Faucets | Mirrors | Quater & Half Turn Faucets | Sensor Taps | Showers | Single Liver | Special Needs Range | Urinals | Wash Basins | Wellness</p>
-              <p><strong className="text-black/60">Plumbing</strong> - Consumables | Pipes & Fittings | Valves & Solvent | Water Tank | Other Accessories</p>
               <p><strong className="text-black/60">Transport</strong> - Bus Van</p>
             </div>
           </div>

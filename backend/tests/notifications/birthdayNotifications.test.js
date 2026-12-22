@@ -8,6 +8,7 @@ const School = require('../../src/database/models/School');
 const Notification = require('../../src/database/models/Notification');
 const { triggerService } = require('../../src/services/notification');
 const { generateUserRefId } = require('../../src/modules/school/utils/refId');
+const { indiaParts, indiaDayEnd } = require('../../src/utils/indiaTime');
 
 describe('Student Birthday Notifications', () => {
   let school;
@@ -86,8 +87,9 @@ describe('Student Birthday Notifications', () => {
     });
 
     // 6. Create Student with DOB = today (10 years ago today)
-    const today = new Date();
-    const dobToday = new Date(today.getFullYear() - 10, today.getMonth(), today.getDate());
+    // "Today" is the India date (the app is India-time based), so build the DOB from it.
+    const nowIst = indiaParts(new Date());
+    const dobToday = new Date(Date.UTC(nowIst.year - 10, nowIst.month - 1, nowIst.day));
 
     student = await Student.create({
       schoolId: school._id,
@@ -148,5 +150,47 @@ describe('Student Birthday Notifications', () => {
 
     const secondParentNotifCount = await Notification.countDocuments({ userId: parentUser._id });
     expect(secondParentNotifCount).toBe(1);
+  });
+
+  describe('"today" is the India date, whatever timezone the server runs in', () => {
+    const setDob = async (dob) => {
+      await Student.updateOne({ _id: student._id }, { $set: { dob } });
+      await ChildProfile.updateOne({ studentId: student._id }, { $set: { dob } });
+    };
+    const adminNotifs = () => Notification.countDocuments({ userId: schoolAdminUser._id });
+
+    test('1:30 AM IST on 11 Dec (still 10 Dec in UTC) already counts as the 11th', async () => {
+      await setDob(new Date('2014-12-10T18:30:00Z')); // 11 Dec 2014, midnight IST
+      await triggerService.checkAndNotifyStudentBirthdays(new Date('2026-12-10T20:00:00Z')); // 11 Dec 01:30 IST
+      expect(await adminNotifs()).toBe(1);
+    });
+
+    test('a DOB saved as midnight UTC on the 11th also matches the 11th', async () => {
+      await setDob(new Date('2014-12-11T00:00:00Z'));
+      await triggerService.checkAndNotifyStudentBirthdays(new Date('2026-12-11T03:00:00Z')); // 11 Dec 08:30 IST
+      expect(await adminNotifs()).toBe(1);
+    });
+
+    test('the day before the birthday does not notify (no early or neighbouring-day match)', async () => {
+      await setDob(new Date('2014-12-11T00:00:00Z'));
+      await triggerService.checkAndNotifyStudentBirthdays(new Date('2026-12-10T03:00:00Z')); // 10 Dec 08:30 IST
+      expect(await adminNotifs()).toBe(0);
+    });
+
+    test('the day after the birthday does not notify', async () => {
+      await setDob(new Date('2014-12-11T00:00:00Z'));
+      await triggerService.checkAndNotifyStudentBirthdays(new Date('2026-12-12T03:00:00Z')); // 12 Dec 08:30 IST
+      expect(await adminNotifs()).toBe(0);
+    });
+
+    test('a restart later the same India day does not send it twice', async () => {
+      // Uses the real "today" because the duplicate check compares against when the
+      // notification was actually created. The student's DOB is already today's India date.
+      const now = new Date();
+      const lateTonightIst = new Date(indiaDayEnd(now).getTime() - 1000); // 23:59:59 IST, same India day
+      await triggerService.checkAndNotifyStudentBirthdays(now);
+      await triggerService.checkAndNotifyStudentBirthdays(lateTonightIst);
+      expect(await adminNotifs()).toBe(1);
+    });
   });
 });
